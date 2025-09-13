@@ -1,103 +1,111 @@
-import Image from "next/image";
+'use client'
+
+import React, { useState, useEffect } from 'react';
+import { signOut, onAuthStateChanged, signInAnonymously, signInWithCustomToken, User } from 'firebase/auth';
+import { doc, getDoc, DocumentData } from 'firebase/firestore';
+import { auth, db, appId } from '/firebase/config';
+
+import Spinner from './components/shared/Spinner';
+import AuthPage from './AuthPage';
+import Navbar from './components/shared/Navbar';
+import StoreOwnerDashboard from './components/shared/StoreOwnerDashboard';
+import MarketerDashboard from './MarketerDashboard';
+
+// Define an interface for our user data structure for TypeScript
+interface UserProfile {
+  role: 'storeOwner' | 'marketer';
+  email: string;
+}
 
 export default function Home() {
-  return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+    const [user, setUser] = useState<User | null>(null);
+    const [userData, setUserData] = useState<UserProfile | null>(null);
+    const [loading, setLoading] = useState(true);
+    const [notification, setNotification] = useState('');
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
-        </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
-    </div>
-  );
+    useEffect(() => {
+        const handleAuth = async () => {
+            // Check if __initial_auth_token is defined on the window object
+            const token = (typeof window !== 'undefined' && (window as any).__initial_auth_token) ? (window as any).__initial_auth_token : null;
+            
+            if (token) {
+                try {
+                    await signInWithCustomToken(auth, token);
+                } catch (e) {
+                    console.error("Custom token sign-in failed, trying anonymous.", e);
+                    await signInAnonymously(auth);
+                }
+            } else {
+                // Sign in anonymously if no token is present
+                if (auth.currentUser === null) {
+                    await signInAnonymously(auth);
+                }
+            }
+        };
+        handleAuth();
+    }, []);
+
+    useEffect(() => {
+        const unsubscribe = onAuthStateChanged(auth, async (currentUser: User | null) => {
+            if (currentUser && !currentUser.isAnonymous) {
+                setUser(currentUser);
+                const userDocPath = `/artifacts/${appId}/users/${currentUser.uid}/profile/data`;
+                const docSnap = await getDoc(doc(db, userDocPath));
+                if (docSnap.exists()) {
+                    setUserData(docSnap.data() as UserProfile);
+                } else {
+                    setUserData(null);
+                }
+            } else {
+                setUser(null);
+                setUserData(null);
+            }
+            setLoading(false);
+        });
+        return () => unsubscribe();
+    }, []);
+
+    useEffect(() => {
+        if (notification) {
+            const timer = setTimeout(() => setNotification(''), 3000);
+            return () => clearTimeout(timer);
+        }
+    }, [notification]);
+
+    const handleSignOut = async () => {
+        await signOut(auth);
+        setNotification('You have been signed out.');
+    };
+    
+    const renderContent = () => {
+        if (loading) {
+            return <div className="min-h-screen flex items-center justify-center"><Spinner /></div>;
+        }
+
+        if (user && userData) {
+            return (
+                <div className="min-h-screen bg-gray-100">
+                    <Navbar user={user} userData={userData} handleSignOut={handleSignOut} />
+                    <main className="container mx-auto px-6 py-4">
+                        {userData.role === 'storeOwner' && <StoreOwnerDashboard userId={user.uid} setNotification={setNotification} />}
+                        {userData.role === 'marketer' && <MarketerDashboard userId={user.uid} userEmail={user.email!} setNotification={setNotification} />}
+                    </main>
+                </div>
+            );
+        }
+        
+        return <AuthPage setNotification={setNotification} />;
+    };
+
+    return (
+        <>
+            {notification && (
+                <div className="fixed top-5 right-5 bg-blue-500 text-white px-6 py-3 rounded-lg shadow-lg z-50 animate-pulse">
+                    {notification}
+                </div>
+            )}
+            {renderContent()}
+        </>
+    );
 }
+
